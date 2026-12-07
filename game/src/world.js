@@ -1,188 +1,221 @@
 // The game's rules and state, with no drawing and no browser in it.
-// Mira walks where you click, and three hotspots form one puzzle chain:
-// brass key opens the cupboard (lamp oil), fireflies fill the jar (a spark),
-// oil plus spark relights the brass lantern and wins the game.
-import { DIALOGUE, FIELD, HOTSPOTS, STEP, WALK_SPEED } from './config.js';
+// Mira walks where you click, and three spots form one puzzle chain:
+// the brass key opens the cupboard (lamp oil), the fireflies fill the
+// jar (a spark), and oil plus spark relights the brass lantern — that
+// wins the game.
+import { LINES, SPOTS, STAGE, TICK, WALK } from './config.js';
 
-export const EVENT_PICKUP = 1;
-export const EVENT_LOCKED = 2;
-export const EVENT_WIN = 4;
-export const EVENT_SPARKLE = 8;
+export const FX_TAKE = 1;
+export const FX_DENIED = 2;
+export const FX_WON = 4;
+export const FX_GLOW = 8;
 
-function hotspotAt(x, y) {
-  for (const h of HOTSPOTS) {
-    if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return h;
+function spotAt(x, y) {
+  for (const spot of SPOTS) {
+    if (x >= spot.x && x <= spot.x + spot.w && y >= spot.y && y <= spot.y + spot.h) return spot;
   }
   return null;
 }
-function slotAt(x, y) {
+function slotIndex(x, y) {
   if (y < 648 || y > 712) return -1;
   const i = Math.floor((x - 24) / 92);
   return i >= 0 && i < 3 ? i : -1;
 }
 
 export function createWorld(random) {
-  const fireflies = [];
+  const flies = [];
   for (let i = 0; i < 14; i += 1) {
-    fireflies.push({
+    flies.push({
       x: 540 + random() * 220, y: 190 + random() * 150,
-      phase: random() * Math.PI * 2, speed: 0.6 + random() * 1.2, r: 2 + random() * 2,
+      twinkle: random() * Math.PI * 2, drift: 0.6 + random() * 1.2, size: 2 + random() * 2,
     });
   }
   const state = {
-    mira: { x: 640, y: FIELD.groundY, targetX: null, facing: -1, walkPhase: 0, walking: false },
-    inventory: [
-      { id: 'key', name: 'Brass Key' },
-      { id: 'jar', name: 'Firefly Jar' },
+    hero: { x: 640, y: STAGE.groundY, dest: null, dir: -1, stride: 0, moving: false },
+    bag: [
+      { key: 'key', label: 'Brass Key' },
+      { key: 'jar', label: 'Firefly Jar' },
     ],
-    selected: 0,
-    cupboardOpen: false,
-    hasOil: false,
-    jarFilled: false,
-    lanternLit: false,
-    dialogue: DIALOGUE.intro,
-    objective: 'Find lamp oil, then a spark, and relight the lantern.',
-    stepsDone: 0,
-    elapsed: 0,
-    hover: null,
-    winTimer: 0,
-    won: false,
-    particles: [],
-    fireflies,
+    chosen: 0,
+    chestOpen: false,
+    oil: false,
+    spark: false,
+    lampLit: false,
+    line: LINES.opening,
+    goal: 'Find lamp oil, then a spark, and relight the lantern.',
+    steps: 0,
+    time: 0,
+    hovered: null,
+    winIn: 0,
+    done: false,
+    sparks: [],
+    flies,
   };
 
-  function has(id) { return state.inventory.some((it) => it.id === id); }
-  function replaceItem(oldId, item) {
-    const i = state.inventory.findIndex((it) => it.id === oldId);
-    if (i >= 0) state.inventory[i] = item;
-    else state.inventory.push(item);
+  function carries(key) { return state.bag.some((item) => item.key === key); }
+  function swapItem(oldKey, item) {
+    const i = state.bag.findIndex((entry) => entry.key === oldKey);
+    if (i >= 0) state.bag[i] = item;
+    else state.bag.push(item);
   }
-  function say(text) { state.dialogue = text; }
-  function spawnParticles(x, y, n) {
+  function say(text) { state.line = text; }
+  function burst(x, y, n) {
     for (let i = 0; i < n; i += 1) {
-      state.particles.push({
+      state.sparks.push({
         x, y, vx: (random() - 0.5) * 120, vy: -40 - random() * 90,
-        life: 0.8 + random() * 0.6, age: 0, r: 2 + random() * 3,
+        span: 0.8 + random() * 0.6, age: 0, size: 2 + random() * 3,
       });
     }
   }
 
-  // The three interactions, also used by the screenshot staging so a staged
-  // frame is a state the real rules can reach.
-  function useLantern() {
-    if (state.lanternLit) { say(DIALOGUE.lanternLit); return 0; }
-    if (!state.hasOil) { say(DIALOGUE.lanternDark); return EVENT_LOCKED; }
-    if (!state.jarFilled) { say(DIALOGUE.lanternOil); return EVENT_LOCKED; }
-    state.lanternLit = true;
-    state.stepsDone = 3;
-    state.winTimer = 1.4;
-    say(DIALOGUE.lanternLit);
-    spawnParticles(225, 380, 26);
-    return EVENT_WIN | EVENT_SPARKLE;
+  // The three interactions, also used by the screenshot staging, so a
+  // staged frame is a state the real rules can actually reach.
+  function lightLamp() {
+    if (state.lampLit) { say(LINES.lampLit); return 0; }
+    if (!state.oil) { say(LINES.lampDark); return FX_DENIED; }
+    if (!state.spark) { say(LINES.lampNeedsSpark); return FX_DENIED; }
+    state.lampLit = true;
+    state.steps = 3;
+    state.winIn = 1.4;
+    say(LINES.lampLit);
+    burst(225, 380, 26);
+    return FX_WON | FX_GLOW;
   }
-  function useCupboard() {
-    if (state.cupboardOpen) { say(DIALOGUE.cupboardDone); return 0; }
-    if (!has('key')) { say(DIALOGUE.cupboardLocked); return EVENT_LOCKED; }
-    state.cupboardOpen = true;
-    state.hasOil = true;
+  function openChest() {
+    if (state.chestOpen) { say(LINES.chestDone); return 0; }
+    if (!carries('key')) { say(LINES.chestShut); return FX_DENIED; }
+    state.chestOpen = true;
+    state.oil = true;
     // Never move the progress backwards: the window may already have
     // given the spark (step 2) before the cupboard is opened.
-    state.stepsDone = Math.max(state.stepsDone, 1);
-    replaceItem('key', { id: 'oil', name: 'Lamp Oil' });
-    say(DIALOGUE.cupboardOpen);
-    return EVENT_PICKUP;
+    state.steps = Math.max(state.steps, 1);
+    swapItem('key', { key: 'oil', label: 'Lamp Oil' });
+    say(LINES.chestOpened);
+    return FX_TAKE;
   }
-  function useWindow() {
-    if (state.jarFilled) { say(DIALOGUE.windowDone); return 0; }
-    state.jarFilled = true;
-    state.stepsDone = Math.max(state.stepsDone, 2);
-    replaceItem('jar', { id: 'glowjar', name: 'Glowing Jar' });
-    say(DIALOGUE.windowEmpty);
-    if (state.hasOil) say(DIALOGUE.windowDone);
-    return EVENT_SPARKLE | EVENT_PICKUP;
+  function catchLight() {
+    if (state.spark) { say(LINES.glassDone); return 0; }
+    state.spark = true;
+    state.steps = Math.max(state.steps, 2);
+    swapItem('jar', { key: 'glowjar', label: 'Glowing Jar' });
+    say(LINES.glassEmpty);
+    if (state.oil) say(LINES.glassDone);
+    return FX_GLOW | FX_TAKE;
   }
-  function useHotspot(id) {
-    if (id === 'lantern') return useLantern();
-    if (id === 'cupboard') return useCupboard();
-    return useWindow();
-  }
-
-  function reset() {
-    state.mira.x = 640; state.mira.targetX = null; state.mira.facing = -1; state.mira.walkPhase = 0;
-    state.inventory = [{ id: 'key', name: 'Brass Key' }, { id: 'jar', name: 'Firefly Jar' }];
-    state.selected = 0; state.cupboardOpen = false; state.hasOil = false; state.jarFilled = false;
-    state.lanternLit = false; state.dialogue = DIALOGUE.intro;
-    state.objective = 'Find lamp oil, then a spark, and relight the lantern.';
-    state.stepsDone = 0; state.elapsed = 0; state.hover = null; state.winTimer = 0; state.won = false;
-    state.particles = [];
+  function trigger(key) {
+    if (key === 'lamp') return lightLamp();
+    if (key === 'chest') return openChest();
+    return catchLight();
   }
 
-  // One fixed step. pending is {x,y} of a click, or null. Returns event flags.
-  function step(dt, pending, hoverPos) {
-    state.elapsed += dt;
+  function restart() {
+    state.hero.x = 640; state.hero.dest = null; state.hero.dir = -1; state.hero.stride = 0;
+    state.bag = [{ key: 'key', label: 'Brass Key' }, { key: 'jar', label: 'Firefly Jar' }];
+    state.chosen = 0; state.chestOpen = false; state.oil = false; state.spark = false;
+    state.lampLit = false; state.line = LINES.opening;
+    state.goal = 'Find lamp oil, then a spark, and relight the lantern.';
+    state.steps = 0; state.time = 0; state.hovered = null; state.winIn = 0; state.done = false;
+    state.sparks = [];
+  }
+
+  function driftFlies(dt) {
+    for (const fly of state.flies) {
+      fly.twinkle += dt * fly.drift;
+      fly.x += Math.sin(fly.twinkle) * 12 * dt;
+      fly.y += Math.cos(fly.twinkle * 0.7) * 8 * dt;
+    }
+  }
+  function ageSparks(dt) {
+    for (const spark of state.sparks) {
+      spark.age += dt;
+      spark.x += spark.vx * dt;
+      spark.y += spark.vy * dt;
+      spark.vy += 60 * dt;
+    }
+    state.sparks = state.sparks.filter((spark) => spark.age < spark.span);
+  }
+  function tickWin(dt) {
+    if (state.winIn > 0) {
+      state.winIn -= dt;
+      if (state.winIn <= 0) {
+        state.done = true;
+        state.line = LINES.won;
+        state.goal = 'The warung glows again.';
+      }
+    }
+  }
+  // A click's answer. Returns true when the step ends here, so Mira does
+  // not also walk this step.
+  function handleClick(click) {
+    const slot = slotIndex(click.x, click.y);
+    if (slot >= 0 && slot < state.bag.length) {
+      state.chosen = slot;
+      return true;
+    }
+    const spot = spotAt(click.x, click.y);
+    if (spot) {
+      // Walk to the spot first; the interaction fires on arrival.
+      state.hero.dest = spot.stand;
+      state.headingFor = spot.key;
+      return true;
+    }
+    // Walk to the floor point.
+    if (click.y > STAGE.groundY - 40) {
+      state.hero.dest = Math.max(60, Math.min(STAGE.width - 60, click.x));
+      state.headingFor = null;
+    }
+    return false;
+  }
+  function walkHero(dt) {
+    const hero = state.hero;
+    if (hero.dest === null) {
+      hero.moving = false;
+      return 0;
+    }
+    const dx = hero.dest - hero.x;
+    const move = WALK * dt;
+    hero.moving = Math.abs(dx) > 4;
+    if (!hero.moving) {
+      hero.x = hero.dest;
+      hero.dest = null;
+      hero.moving = false;
+      if (state.headingFor) {
+        const key = state.headingFor;
+        state.headingFor = null;
+        return trigger(key);
+      }
+      return 0;
+    }
+    hero.dir = dx > 0 ? 1 : -1;
+    hero.stride += dt * 10;
+    hero.x += Math.max(-move, Math.min(move, dx));
+    return 0;
+  }
+
+  // One fixed step. click is {x, y} or null. Returns event flags.
+  function advance(dt, click, pointer) {
+    state.time += dt;
     let events = 0;
-    // Fireflies drift.
-    for (const f of state.fireflies) {
-      f.phase += dt * f.speed;
-      f.x += Math.sin(f.phase) * 12 * dt;
-      f.y += Math.cos(f.phase * 0.7) * 8 * dt;
-    }
-    for (const p of state.particles) { p.age += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 60 * dt; }
-    state.particles = state.particles.filter((p) => p.age < p.life);
-    if (state.winTimer > 0) {
-      state.winTimer -= dt;
-      if (state.winTimer <= 0) { state.won = true; state.dialogue = DIALOGUE.win; state.objective = 'The warung glows again.'; }
-    }
-    if (hoverPos) state.hover = hotspotAt(hoverPos.x, hoverPos.y);
-    if (pending) {
-      const slot = slotAt(pending.x, pending.y);
-      if (slot >= 0 && slot < state.inventory.length) { state.selected = slot; return events; }
-      const hot = hotspotAt(pending.x, pending.y);
-      if (hot) {
-        // Walk to the hotspot first; the interaction fires on arrival.
-        state.mira.targetX = hot.standX;
-        state.pendingHotspot = hot.id;
-        return events;
-      }
-      // Walk to the floor point.
-      if (pending.y > FIELD.groundY - 40) {
-        state.mira.targetX = Math.max(60, Math.min(FIELD.width - 60, pending.x));
-        state.pendingHotspot = null;
-      }
-    }
-    const mira = state.mira;
-    if (mira.targetX !== null) {
-      const dx = mira.targetX - mira.x;
-      const move = WALK_SPEED * dt;
-      mira.walking = Math.abs(dx) > 4;
-      if (mira.walking) {
-        mira.facing = dx > 0 ? 1 : -1;
-        mira.walkPhase += dt * 10;
-        mira.x += Math.max(-move, Math.min(move, dx));
-      } else {
-        mira.x = mira.targetX;
-        mira.targetX = null;
-        mira.walking = false;
-        if (state.pendingHotspot) {
-          const id = state.pendingHotspot;
-          state.pendingHotspot = null;
-          events |= useHotspot(id);
-        }
-      }
-    } else mira.walking = false;
+    driftFlies(dt);
+    ageSparks(dt);
+    tickWin(dt);
+    if (pointer) state.hovered = spotAt(pointer.x, pointer.y);
+    if (click && handleClick(click)) return events;
+    events |= walkHero(dt);
     return events;
   }
 
-  function nearestHotspot() {
-    let best = null; let bestD = Infinity;
-    for (const h of HOTSPOTS) {
-      const d = Math.abs(h.standX - state.mira.x);
-      if (d < bestD) { bestD = d; best = h; }
+  function nearestSpot() {
+    let best = null;
+    let bestD = Infinity;
+    for (const spot of SPOTS) {
+      const d = Math.abs(spot.stand - state.hero.x);
+      if (d < bestD) { bestD = d; best = spot; }
     }
     return best;
   }
 
-  reset();
-  return { state, reset, step, useHotspot, nearestHotspot, hotspotAt };
+  restart();
+  return { state, restart, step: advance, trigger, nearestSpot, spotAt };
 }
-export { hotspotAt };
+export { spotAt };
