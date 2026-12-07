@@ -4,15 +4,21 @@
 export const ACT_CONFIRM = 1;
 export const ACT_PAUSE = 2;
 export const ACT_MUTE = 4;
+export const ACT_RESTART = 8;
 
 // Keys held down to walk, and keys tapped once for an action.
 const HELD = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
 const TAPPED = {
   Space: ACT_CONFIRM, Enter: ACT_CONFIRM,
   KeyP: ACT_PAUSE, Escape: ACT_PAUSE,
-  KeyM: ACT_MUTE,
+  KeyM: ACT_MUTE, KeyR: ACT_RESTART,
 };
 
+/**
+ * Build the input queue for a canvas. `toField` translates a client
+ * point into stage coordinates. The loop drains each queue once per
+ * frame, so nothing is lost and nothing fires twice.
+ */
 export function createInput(canvas, toField) {
   const held = { left: false, right: false };
   let queued = 0;

@@ -22,6 +22,15 @@ function slotIndex(x, y) {
   return i >= 0 && i < 3 ? i : -1;
 }
 
+/**
+ * Build a fresh world around a seeded random source. The returned
+ * object carries the mutable state plus the verbs the loop and the
+ * screenshot staging use: restart it, advance it one fixed step, or
+ * trigger one of the three spots directly.
+ *
+ * The fireflies are placed once, here, from the seed; restart() never
+ * moves them, so a staged frame always shows the same sky.
+ */
 export function createWorld(random) {
   const flies = [];
   for (let i = 0; i < 14; i += 1) {
@@ -102,12 +111,21 @@ export function createWorld(random) {
     if (state.oil) say(LINES.glassDone);
     return FX_GLOW | FX_TAKE;
   }
+  /**
+   * Use one spot by key ('lamp', 'chest' or 'glass'). Returns the
+   * event flags the loop turns into sound and announcements.
+   */
   function trigger(key) {
     if (key === 'lamp') return lightLamp();
     if (key === 'chest') return openChest();
     return catchLight();
   }
 
+  /**
+   * Put everything back to the opening state: Mira at the middle of
+   * the floor, a key and an empty jar in the bag, all three steps
+   * undone. The fireflies keep their places (see createWorld).
+   */
   function restart() {
     state.hero.x = 640; state.hero.dest = null; state.hero.dir = -1; state.hero.stride = 0;
     state.bag = [{ key: 'key', label: 'Brass Key' }, { key: 'jar', label: 'Firefly Jar' }];
@@ -192,7 +210,13 @@ export function createWorld(random) {
     return 0;
   }
 
-  // One fixed step. click is {x, y} or null. Returns event flags.
+  /**
+   * One fixed step. `click` is the {x, y} of a click, or null; `pointer`
+   * is the current hover position, or null. Returns event flags for the
+   * loop: what was picked up, what was locked, what sparkled, whether
+   * the lantern is lit. A click that picks a slot or a spot ends the
+   * step there, so Mira does not also walk this step.
+   */
   function advance(dt, click, pointer) {
     state.time += dt;
     let events = 0;
@@ -205,6 +229,11 @@ export function createWorld(random) {
     return events;
   }
 
+  /**
+   * The spot whose standing point is nearest to Mira, or null when
+   * there is none. Used by nothing in the loop today; kept because a
+   * hint arrow or a keyboard shortcut will want it next.
+   */
   function nearestSpot() {
     let best = null;
     let bestD = Infinity;

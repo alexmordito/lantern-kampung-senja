@@ -20,6 +20,12 @@ function rrect(ctx, x, y, w, h, r) {
 }
 function disc(ctx, x, y, rx, ry) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); }
 
+/**
+ * Build a painter for a canvas. It owns the 2d context and the fit of
+ * the 1280x720 stage onto the window, and exposes two verbs: draw the
+ * state in a given view, and translate a client point back to stage
+ * coordinates. Nothing here keeps game state; the world owns that.
+ */
 export function createPainter(canvas) {
   const ctx = canvas.getContext('2d');
   const fit = { scale: 1, x: 0, y: 0 };

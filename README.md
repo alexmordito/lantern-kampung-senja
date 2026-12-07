@@ -14,7 +14,7 @@ lamp oil, catch firefly light in the jar for a spark, then light the lantern.
 
 - Click the floor to walk there. Click a glowing hotspot (lantern, cupboard, window)
   to walk to it and use it.
-- Click anywhere, or Space / Enter, starts and restarts. Arrow keys / A D move Mira. P pauses. M mutes.
+- Click anywhere, or Space / Enter, starts and restarts. Arrow keys / A D move Mira. P pauses. M mutes. R restarts the run.
 - Click an inventory slot (or press 1 / 2) to select an object.
 - Three steps win the game: oil, spark, lantern lit.
 
@@ -31,6 +31,25 @@ requests: the game is static files under `game/`.
 
 The three screenshots in `screenshots/` are real renders of the game's own code,
 taken in a desktop browser with `?shot=start|play|end&seed=1`.
+
+## How it works
+
+- One puzzle chain, three steps: the brass key opens the cupboard (lamp
+  oil), the fireflies fill the jar (a spark), and oil plus spark relight
+  the lantern. Each step is only reachable through the real rules, so the
+  staged screenshots are states a player can actually reach.
+- The world runs on a fixed 1/60 s step, decoupled from the frame rate:
+  a slow frame advances several steps, a fast frame advances none, and
+  the game plays the same on any machine.
+- Fireflies come from a seeded generator (mulberry32), so `?seed=N`
+  fixes the whole scene: the same seed always draws the same frame,
+  which is what makes the screenshots repeatable.
+- All sound is synthesised in the browser with Web Audio — short notes
+  and little arpeggios, no audio files — and the context only starts
+  after the first gesture, as browsers require.
+- The entry program (`main.ts`) is deterministic: run it twice and both
+  runs write the same bytes, because it only copies files and calls the
+  kit's dossier builder with fixed caps.
 
 ## Files
 

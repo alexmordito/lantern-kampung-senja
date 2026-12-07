@@ -43,6 +43,10 @@ const TYPES = new Map([
   ['.txt', 'text/plain; charset=utf-8'],
 ]);
 
+/**
+ * Resolve a request path to a file under the game root, or null when
+ * the path escapes it. A trailing slash serves that folder's index.
+ */
 function fileFor(pathname) {
   if (pathname.endsWith('/')) pathname += 'index.html';
   const file = resolve(join(gameRoot, normalize(pathname)));

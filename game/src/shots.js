@@ -4,6 +4,11 @@
 import { LINES } from './config.js';
 import { VIEW_OVER, VIEW_PLAY, VIEW_TITLE } from './render.js';
 
+/**
+ * Pose one screenshot scene ('start', 'play' or 'end') on a world.
+ * Returns the view to paint and the best-steps number the panel
+ * shows. Unknown names fall back to the title scene.
+ */
 export function poseScene(name, world) {
   world.restart();
   const state = world.state;

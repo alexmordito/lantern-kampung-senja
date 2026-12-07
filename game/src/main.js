@@ -8,7 +8,7 @@
 import { BEST_KEY, TICK } from './config.js';
 import { createRandom } from './random.js';
 import { createWorld, FX_DENIED, FX_GLOW, FX_TAKE, FX_WON } from './world.js';
-import { ACT_CONFIRM, ACT_MUTE, ACT_PAUSE, createInput } from './input.js';
+import { ACT_CONFIRM, ACT_MUTE, ACT_PAUSE, ACT_RESTART, createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { createPainter, VIEW_OVER, VIEW_PAUSED, VIEW_PLAY, VIEW_TITLE } from './render.js';
 import { poseScene } from './shots.js';
@@ -39,6 +39,12 @@ function storeBest(value) {
   }
 }
 
+/**
+ * Stage one screenshot scene and paint it twice, then raise
+ * window.__shotReady so a screenshot tool knows the frame is done.
+ * The scene comes from poseScene, which reaches its state through the
+ * real rules rather than by faking it.
+ */
 function stageScene(name) {
   const scene = poseScene(name, world);
   let frames = 0;
@@ -51,6 +57,13 @@ function stageScene(name) {
   requestAnimationFrame(paintOnce);
 }
 
+/**
+ * The game itself: one requestAnimationFrame loop. Input is drained
+ * once per frame, the world advances in fixed steps against a capped
+ * debt, and the painter draws whatever the state holds. The view
+ * (title, play, paused, over) decides which clicks start the game,
+ * which pause it, and which walk Mira.
+ */
 function playGame() {
   const input = createInput(canvas, (x, y) => painter.toField(x, y));
   let view = VIEW_TITLE;
@@ -98,6 +111,8 @@ function playGame() {
       const muted = audio.toggleMute();
       say(muted ? 'Sound off.' : 'Sound on.');
     }
+    // R restarts the run from the beginning, wherever Mira stands.
+    if (taps & ACT_RESTART && view === VIEW_PLAY) begin();
     // Clicks are taken once per frame. On the title and win views a
     // click (or Space / Enter) starts the game, as the panels promise;
     // that same click must not also walk Mira, so the play branch below

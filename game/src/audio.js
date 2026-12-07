@@ -1,6 +1,11 @@
 // Small synthesised sounds through Web Audio, no audio files to ship.
 // The context only starts after a gesture, which is what browsers ask
 // for, and every sound is one note or a short run of notes.
+/**
+ * Build the sound board. Every sound is a note or a short run of notes
+ * through one shared AudioContext, created lazily on the first gesture.
+ * Muting flips one flag; nothing is torn down, so unmuting resumes.
+ */
 export function createAudio() {
   let context = null;
   let silent = false;
